@@ -114,7 +114,7 @@ export class OpenAiEditor implements ImageEditor {
     return this.run(window, mask, ERASE_PROMPT);
   }
 
-  refine({ window, mask, lines }: { window: Raster; mask: Uint8Array; lines: string[] }) {
+  refine({ window, mask, lines }: { window: Raster; mask: Uint8Array; lines: string[]; attempt?: number }) {
     return this.run(window, mask, refinePrompt(lines));
   }
 }

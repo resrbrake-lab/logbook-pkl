@@ -7,6 +7,7 @@ import { MemoryLedger, type CreditLedger } from "@/lib/credits";
 import type { FontChoice } from "@/lib/fonts/types";
 import type { Box } from "@/lib/selection";
 import { LocalEditor, type ImageEditor } from "./editors";
+import { GeminiEditor } from "./gemini-editor";
 import { OpenAiEditor } from "./openai-editor";
 import { toEditStyle, type EditStyle } from "./style";
 
@@ -22,16 +23,25 @@ export function getLedger(): CreditLedger {
 export type EngineChoice = { editor: ImageEditor; refine: boolean };
 
 /**
- * `EDIT_ENGINE=openai|local`. Default: openai when OPENAI_API_KEY is set, otherwise local.
- * `EDIT_REFINE=0` turns the AI polish pass off (erase only goes through the model).
+ * `EDIT_ENGINE=gemini|openai|local`. Default: gemini when GEMINI_API_KEY is set,
+ * else openai when OPENAI_API_KEY is set, else local.
+ * `EDIT_REFINE=0` turns the AI polish pass off (the model then only rebuilds the background).
  */
 export function getEngine(): EngineChoice {
   const want = (process.env.EDIT_ENGINE || "").toLowerCase();
-  const key = process.env.OPENAI_API_KEY;
-  if (want === "openai" && !key) throw new Error("EDIT_ENGINE=openai needs OPENAI_API_KEY");
-  if ((want === "openai" || (!want && key)) && key) {
-    g.__textswapEditor ??= new OpenAiEditor(new OpenAI({ apiKey: key, timeout: 120_000, maxRetries: 1 }).images);
-    return { editor: g.__textswapEditor, refine: process.env.EDIT_REFINE !== "0" };
+  const gemini = process.env.GEMINI_API_KEY;
+  const openai = process.env.OPENAI_API_KEY;
+  const refine = process.env.EDIT_REFINE !== "0";
+  if (want === "gemini" && !gemini) throw new Error("EDIT_ENGINE=gemini needs GEMINI_API_KEY");
+  if (want === "openai" && !openai) throw new Error("EDIT_ENGINE=openai needs OPENAI_API_KEY");
+
+  if (gemini && (want === "gemini" || !want)) {
+    g.__textswapEditor ??= new GeminiEditor(gemini);
+    return { editor: g.__textswapEditor, refine };
+  }
+  if (openai && (want === "openai" || !want)) {
+    g.__textswapEditor ??= new OpenAiEditor(new OpenAI({ apiKey: openai, timeout: 120_000, maxRetries: 1 }).images);
+    return { editor: g.__textswapEditor, refine };
   }
   return { editor: new LocalEditor(), refine: false };
 }

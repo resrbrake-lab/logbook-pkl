@@ -30,9 +30,10 @@ npm run verify:fonts   # checks the font catalog against Google Fonts (needs net
 | `ANTHROPIC_API_KEY` | for font detection | Server only. Without it `/api/analyze` returns 503 |
 | `ANALYZE_MODEL` | no (default `claude-opus-5-5`) | Vision model. `claude-sonnet-5-5` is about half the price |
 
-| `OPENAI_API_KEY` | for AI background + polish | Server only. Without it the offline `local` engine is used (flat colors and gradients only) |
-| `IMAGE_EDIT_MODEL` | no (default `gpt-image-2`) | OpenAI image-edit model |
-| `EDIT_ENGINE` | no | `openai` or `local`. Default: openai when a key is set |
+| `GEMINI_API_KEY` | for AI background + polish | Server only. Preferred engine when set |
+| `OPENAI_API_KEY` | alternative | Used when no Gemini key is set |
+| `IMAGE_EDIT_MODEL` | no | Default `gemini-2.5-flash-image` (`gpt-image-2` for OpenAI). Without any key the offline `local` engine is used |
+| `EDIT_ENGINE` | no | `gemini`, `openai` or `local` |
 | `EDIT_REFINE` | no (default on) | `0` skips the AI polish pass |
 | `FONT_CACHE_DIR` | no (default OS temp dir) | Where downloaded Google Fonts TTFs are cached |
 | `DEV_CREDITS` | no (default 100) | Starting credits in the in-memory dev ledger (Stage 6 replaces it) |

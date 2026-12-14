@@ -3,6 +3,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { LocalEditor } from "../src/lib/edit/editors";
+import { GeminiEditor } from "../src/lib/edit/gemini-editor";
 import { ensureFont } from "../src/lib/edit/fonts-server";
 import { tesseractOcr } from "../src/lib/edit/ocr-server";
 import { runEdit, type SelectionJob } from "../src/lib/edit/pipeline";
@@ -35,11 +36,13 @@ for (const [name, c] of Object.entries(cases)) {
   if (only && only !== name) continue;
   const jobs: SelectionJob[] = [{ box: c.box, replaceWith: c.text, style: title }];
   const t0 = Date.now();
-  const res = await runEdit(input, jobs, { editor: new LocalEditor(), ocr: tesseractOcr, loadFont: ensureFont });
+  const key = process.env.GEMINI_API_KEY;
+  const editor = key ? new GeminiEditor(key) : new LocalEditor();
+  const res = await runEdit(input, jobs, { editor, ocr: tesseractOcr, loadFont: ensureFont }, { refine: !!key && process.env.EDIT_REFINE !== "0", maxRetries: 2 });
   const ms = Date.now() - t0;
   if (res.ok) {
     await writeFile(path.join(out, `edit-${name}.png`), res.png);
-    console.log(name, "OK", ms + "ms", JSON.stringify(res.selections.map((s) => ({ strategy: s.strategy, lines: s.lines, fs: s.fontSizePx, scale: s.scale, exp: s.expandedByPx, ocr: s.verification.ocrText, score: s.verification.score }))), res.warnings);
+    console.log(name, "OK", res.engine.name, ms + "ms", JSON.stringify(res.selections.map((s) => ({ refined: s.refined, tries: s.polishAttempts, strategy: s.strategy, lines: s.lines, fs: s.fontSizePx, scale: s.scale, exp: s.expandedByPx, ocr: s.verification.ocrText, score: s.verification.score }))), res.warnings);
   } else {
     console.log(name, "FAIL", ms + "ms", res.code, res.message, JSON.stringify(res.suggestions ?? []));
   }
