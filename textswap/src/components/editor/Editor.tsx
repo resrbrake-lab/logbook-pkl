@@ -7,6 +7,8 @@ import { requestAnalysis } from "@/lib/analyze-client";
 import type { FontChoice } from "@/lib/fonts/types";
 import { MAX_INSTRUCTION_LEN, type EditRequest } from "@/lib/edit-schema";
 import { canAfford, MOCK_AVAILABLE_CREDITS } from "@/lib/credits";
+import { EditError, requestEdit, type EditSuccess } from "@/lib/edit-client";
+import { toEditStyle } from "@/lib/edit/style";
 import { readTextInBox } from "@/lib/ocr";
 import { clearPendingImage, peekPendingImage } from "@/lib/pending-image";
 import { MAX_BOXES, defaultBox, type Box } from "@/lib/selection";
@@ -17,7 +19,10 @@ import { SelectionCard } from "./SelectionCard";
 import type { Selection } from "./types";
 
 type Mode = "boxes" | "instruction";
-type Status = { kind: "idle" } | { kind: "processing" } | { kind: "error"; message: string };
+type Status =
+  | { kind: "idle" }
+  | { kind: "processing" }
+  | { kind: "error"; message: string; suggestions?: { index: number; text: string }[] };
 
 const OCR_DELAY_MS = 600;
 
@@ -34,7 +39,9 @@ export function Editor() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [hint, setHint] = useState<string | null>(null);
 
-  const available = MOCK_AVAILABLE_CREDITS;
+  const [balance, setBalance] = useState<number | null>(null);
+  const [result, setResult] = useState<EditSuccess | null>(null);
+  const available = balance ?? MOCK_AVAILABLE_CREDITS;
   const processing = status.kind === "processing";
 
   // --- bookkeeping for async OCR ------------------------------------------
@@ -173,6 +180,7 @@ export function Editor() {
     setSelections([]);
     setActiveId(null);
     setStatus({ kind: "idle" });
+    setResult(null);
     setHint(null);
   };
 
@@ -191,33 +199,42 @@ export function Editor() {
   const canSubmit = Boolean(picked) && ready && affordable && !processing;
 
   const submit = async () => {
-    if (!canSubmit) return;
-    const payload: EditRequest =
-      mode === "boxes"
-        ? {
-            mode: "boxes",
-            selections: selections.map((s) => ({
-              box: s.box,
-              replaceWith: s.replaceWith.trim(),
-              ...(s.override ? { font: s.override } : {}),
-            })),
-          }
-        : { mode: "instruction", instruction: instruction.trim() };
+    if (!canSubmit || !picked) return;
+    if (mode === "instruction") {
+      setStatus({ kind: "error", message: "Describing the edit in words is not available yet. Switch to Boxes and draw around the text." });
+      return;
+    }
+    const payload: EditRequest = {
+      mode: "boxes",
+      selections: selections.map((s) => {
+        // Reuse the detection only while the box still matches what was analyzed.
+        const f = s.font;
+        const fresh =
+          f.status === "done" &&
+          Math.abs(f.forBox.x - s.box.x) < 0.01 && Math.abs(f.forBox.y - s.box.y) < 0.01 &&
+          Math.abs(f.forBox.w - s.box.w) < 0.01 && Math.abs(f.forBox.h - s.box.h) < 0.01;
+        return {
+          box: s.box,
+          replaceWith: s.replaceWith.trim(),
+          ...(s.override ? { font: s.override } : {}),
+          ...(fresh ? { style: toEditStyle(f.result, s.override) } : {}),
+        };
+      }),
+    };
     setStatus({ kind: "processing" });
+    setResult(null);
     try {
-      const res = await fetch("/api/edit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        setStatus({ kind: "idle" }); // Stage 4/5 will render the result here.
-        return;
+      const done = await requestEdit(picked.file, payload);
+      setResult(done);
+      setBalance(done.credits.balance);
+      setStatus({ kind: "idle" });
+    } catch (e) {
+      if (e instanceof EditError) {
+        if (e.balance !== undefined) setBalance(e.balance);
+        setStatus({ kind: "error", message: e.message, suggestions: e.suggestions });
+      } else {
+        setStatus({ kind: "error", message: "Something went wrong. You were not charged." });
       }
-      const body = (await res.json().catch(() => null)) as { message?: string } | null;
-      setStatus({ kind: "error", message: body?.message ?? "Something went wrong. You were not charged." });
-    } catch {
-      setStatus({ kind: "error", message: "Network error. You were not charged. Please try again." });
     }
   };
 
@@ -441,6 +458,46 @@ export function Editor() {
           <p role="alert" className={`mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-danger ${status.kind === "error" ? "" : "hidden"}`}>
             {status.kind === "error" ? status.message : ""}
           </p>
+          {status.kind === "error" && status.suggestions && status.suggestions.length > 0 && (
+            <ul className="mt-2 space-y-1 text-sm text-muted">
+              {status.suggestions.map((sg) => (
+                <li key={sg.index}>
+                  Selection {sg.index + 1} would fit: <span className="font-medium text-ink">“{sg.text}”</span>{" "}
+                  <button
+                    type="button"
+                    className="text-brand underline underline-offset-2"
+                    onClick={() => {
+                      const target = selections[sg.index];
+                      if (target) patch(target.id, { replaceWith: sg.text });
+                      setStatus({ kind: "idle" });
+                    }}
+                  >
+                    Use it
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {result && (
+            <div className="mt-4 rounded-lg border border-line bg-white p-3">
+              <p className="text-sm font-medium">Your edit</p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`data:image/png;base64,${result.png}`} alt="Edited image" className="mt-2 w-full rounded-md border border-line" />
+              <p className="mt-2 text-xs text-muted">
+                {result.engine.quality === "basic"
+                  ? "Basic background fill (no AI model configured). Flat colors and gradients work best."
+                  : "Background rebuilt with the AI image model."}
+              </p>
+              {result.warnings.length > 0 && (
+                <ul className="mt-2 list-disc pl-5 text-xs text-muted">
+                  {result.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <p className="mt-3 text-center text-xs text-muted">
             {CREDITS_PER_EDIT} credits per edit · {available} available

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editStyleSchema } from "./edit/style";
 
 export const MAX_TEXT_LEN = 300;
 export const MAX_INSTRUCTION_LEN = 500;
@@ -25,6 +26,8 @@ export const editRequestSchema = z.discriminatedUnion("mode", [
           replaceWith: z.string().trim().min(1).max(MAX_TEXT_LEN),
           /** Only present when the user overrode the detected font. */
           font: fontChoiceSchema.optional(),
+          /** Detected style from /api/analyze. When absent the server detects it itself. */
+          style: editStyleSchema.optional(),
         }),
       )
       .min(1)

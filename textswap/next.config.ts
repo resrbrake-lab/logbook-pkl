@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Native / worker-based packages must stay out of the server bundle.
+  serverExternalPackages: ["sharp", "@napi-rs/canvas", "tesseract.js"],
   async headers() {
     return [
       {

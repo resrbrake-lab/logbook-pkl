@@ -6,3 +6,6 @@ next-env.d.ts
 .env*
 !.env.example
 public/tesseract
+
+# The repo root ignores *.json (unrelated logbook backups). TextSwap needs its own.
+!*.json
