@@ -1,74 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useId, useRef, useState } from "react";
+import { useImageFile } from "@/hooks/useImageFile";
+import { setPendingImage } from "@/lib/pending-image";
 import { CREDITS_PER_EDIT } from "@/lib/site";
-import { ALLOWED_TYPES, MAX_BYTES, validateUpload, type Plan } from "@/lib/upload";
-
-type Picked = { name: string; url: string };
-
-const SAMPLE_URL = "/samples/sample-menu.png";
+import { ALLOWED_TYPES, MAX_BYTES, type Plan } from "@/lib/upload";
 
 export function UploadCard({ plan = "free" }: { plan?: Plan }) {
+  const router = useRouter();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { picked, error, busy, accept, loadSample } = useImageFile(plan);
   const [dragging, setDragging] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [instruction, setInstruction] = useState("");
 
   const limitMb = MAX_BYTES[plan] / (1024 * 1024);
 
-  // Free the object URL when it is replaced or the card unmounts.
-  useEffect(() => {
-    return () => {
-      if (picked) URL.revokeObjectURL(picked.url);
-    };
-  }, [picked]);
+  const pick = async (files: FileList | File[] | null | undefined) => {
+    await accept(files);
+    if (inputRef.current) inputRef.current.value = "";
+  };
 
-  const accept = useCallback(
-    async (files: FileList | File[] | null | undefined) => {
-      setNotice(null);
-      const list = files ? Array.from(files) : [];
-      const file = list[0];
-      if (!file) return;
-      if (list.length > 1) {
-        setError("Upload one image at a time.");
-        return;
-      }
-      setBusy(true);
-      try {
-        const result = await validateUpload(file, plan);
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
-        setError(null);
-        setPicked({ name: file.name, url: URL.createObjectURL(file) });
-      } catch {
-        setError("Could not read that file. Try another image.");
-      } finally {
-        setBusy(false);
-        if (inputRef.current) inputRef.current.value = "";
-      }
-    },
-    [plan],
-  );
-
-  const useSample = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(SAMPLE_URL);
-      if (!res.ok) throw new Error("sample unavailable");
-      const blob = await res.blob();
-      await accept([new File([blob], "sample-menu.png", { type: "image/png" })]);
-    } catch {
-      setError("Could not load the sample image. Please try again.");
-      setBusy(false);
-    }
-  }, [accept]);
+  const openEditor = () => {
+    if (!picked) return;
+    setPendingImage({ file: picked.file, instruction: instruction.trim() });
+    router.push("/editor");
+  };
 
   const canEdit = Boolean(picked) && !busy;
 
@@ -94,7 +52,7 @@ export function UploadCard({ plan = "free" }: { plan?: Plan }) {
             onDrop={(e) => {
               e.preventDefault();
               setDragging(false);
-              void accept(e.dataTransfer.files);
+              void pick(e.dataTransfer.files);
             }}
             className={`relative flex min-h-[25rem] flex-col items-center justify-center rounded-xl border border-dashed p-6 text-center transition-colors ${
               dragging ? "border-brand bg-brand-soft" : "border-line bg-panel"
@@ -143,7 +101,7 @@ export function UploadCard({ plan = "free" }: { plan?: Plan }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void useSample()}
+                  onClick={() => void loadSample()}
                   disabled={busy}
                   className="mt-3 text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline disabled:opacity-60"
                 >
@@ -161,7 +119,7 @@ export function UploadCard({ plan = "free" }: { plan?: Plan }) {
               className="sr-only"
               aria-label="Upload an image"
               tabIndex={-1}
-              onChange={(e) => void accept(e.target.files)}
+              onChange={(e) => void pick(e.target.files)}
             />
           </div>
 
@@ -195,26 +153,21 @@ export function UploadCard({ plan = "free" }: { plan?: Plan }) {
             className="mt-1.5 w-full resize-none rounded-lg border border-line bg-white p-3 text-sm placeholder:text-muted/70 focus:border-brand focus:outline-none"
           />
           <p className="mt-2 text-xs leading-relaxed text-muted">
-            No box needed? Describe the change in a sentence. Prefer precision? Draw a box around the text once
-            your image is open in the editor.
+            No box needed? Describe the change in a sentence. Prefer precision? Open the editor and draw a box
+            around the text.
           </p>
 
           <div className="mt-auto pt-6">
             <button
               type="button"
               disabled={!canEdit}
-              onClick={() =>
-                setNotice("The editor opens in the next build. Your image stays in this browser until then.")
-              }
+              onClick={openEditor}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:bg-ink/45"
             >
               Edit text <span aria-hidden="true">↗</span>
             </button>
             <p className="mt-2 text-center text-xs text-muted">
               {CREDITS_PER_EDIT} credits per edit · 1 free edit when you sign up
-            </p>
-            <p aria-live="polite" className={`mt-2 text-center text-xs text-brand ${notice ? "" : "hidden"}`}>
-              {notice}
             </p>
           </div>
         </div>

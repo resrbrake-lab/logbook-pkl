@@ -5,7 +5,7 @@ AI web app that matches the font, color, layout and perspective of text in an im
 ## Status
 
 - [x] Stage 1: home screen (hero, dropzone, demo, how it works, pricing, FAQ, footer, SEO)
-- [ ] Stage 2: editor with box selection
+- [x] Stage 2: editor, box selection (max 4), free in-browser OCR (Tesseract.js, self-hosted)
 - [ ] Stages 3 to 7: font analysis, edit pipeline, export, accounts and credits, abuse prevention
 
 ## Run
@@ -32,9 +32,20 @@ Later stages add Supabase, vision/image-model and payment keys. They stay server
 ```
 src/app          routes, metadata, sitemap, robots, legal pages
 src/components   reusable UI (Hero, UploadCard, BeforeAfter, Faq, Pricing, ...)
-src/lib          site config, upload validation (+ tests)
+src/components/editor  SelectionCanvas (pointer events + rAF), SelectionCard, Editor
+src/hooks        useImageFile, useAutoGrow
+src/lib          site config, upload, selection math, OCR helpers, edit schema (+ tests)
+src/app/api/edit  Stage 2 stub: validates the request, returns 501
 public/samples   sample poster (before / after)
 ```
+
+## OCR
+
+`npm install` runs `scripts/copy-ocr-assets.mjs`, which copies the Tesseract worker, WASM core and English model into `public/tesseract/` (git-ignored, ~15 MB). OCR runs in the browser, nothing is uploaded. Pre-fill quality drops on decorative or very small fonts: users can always type over it.
+
+## Editor keyboard
+
+Box focused: arrows move (Shift = 5%), Alt + arrows resize, Delete removes.
 
 ## Notes
 
