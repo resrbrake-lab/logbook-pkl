@@ -9,6 +9,18 @@ describe("editRequestSchema", () => {
     expect(r.success).toBe(true);
     if (r.success && r.data.mode === "boxes") expect(r.data.selections[0]?.replaceWith).toBe("Hello");
   });
+  it("accepts an optional font override and rejects a bad weight", () => {
+    const ok = editRequestSchema.safeParse({
+      mode: "boxes",
+      selections: [{ box, replaceWith: "Hi", font: { family: "Lora", weight: 700, italic: false } }],
+    });
+    expect(ok.success).toBe(true);
+    const bad = editRequestSchema.safeParse({
+      mode: "boxes",
+      selections: [{ box, replaceWith: "Hi", font: { family: "Lora", weight: 750.5, italic: false } }],
+    });
+    expect(bad.success).toBe(false);
+  });
   it("accepts instruction edits", () => {
     expect(editRequestSchema.safeParse({ mode: "instruction", instruction: "Change Sunday to Saturday" }).success).toBe(true);
   });

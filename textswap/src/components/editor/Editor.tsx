@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useImageFile } from "@/hooks/useImageFile";
+import { requestAnalysis } from "@/lib/analyze-client";
+import type { FontChoice } from "@/lib/fonts/types";
 import { MAX_INSTRUCTION_LEN, type EditRequest } from "@/lib/edit-schema";
 import { canAfford, MOCK_AVAILABLE_CREDITS } from "@/lib/credits";
 import { readTextInBox } from "@/lib/ocr";
@@ -11,7 +13,8 @@ import { MAX_BOXES, defaultBox, type Box } from "@/lib/selection";
 import { CREDITS_PER_EDIT } from "@/lib/site";
 import { ALLOWED_TYPES, MAX_BYTES } from "@/lib/upload";
 import { SelectionCanvas } from "./SelectionCanvas";
-import { SelectionCard, type Selection } from "./SelectionCard";
+import { SelectionCard } from "./SelectionCard";
+import type { Selection } from "./types";
 
 type Mode = "boxes" | "instruction";
 type Status = { kind: "idle" } | { kind: "processing" } | { kind: "error"; message: string };
@@ -41,6 +44,7 @@ export function Editor() {
   });
   const timers = useRef(new Map<string, number>());
   const tokens = useRef(new Map<string, number>());
+  const fontTokens = useRef(new Map<string, number>());
   const counter = useRef(0);
 
   const patch = useCallback((id: string, p: Partial<Selection>) => {
@@ -57,7 +61,10 @@ export function Editor() {
       patch(id, { ocr: "reading" });
       try {
         const r = await readTextInBox(img, sel.box);
-        if (tokens.current.get(id) === token) patch(id, { detected: r.text, ocr: "done" });
+        if (tokens.current.get(id) !== token) return;
+        // The vision model reads text better than OCR: never overwrite its result.
+        const hasVision = selRef.current.find((s) => s.id === id)?.font.status === "done";
+        patch(id, hasVision ? { ocr: "done" } : { detected: r.text, ocr: "done" });
       } catch {
         if (tokens.current.get(id) === token) patch(id, { ocr: "error" });
       }
@@ -102,7 +109,15 @@ export function Editor() {
       setStatus({ kind: "idle" });
       setSelections((prev) => [
         ...prev,
-        { id, box: box ?? defaultBox(prev.length), replaceWith: "", detected: "", ocr: "idle" },
+        {
+          id,
+          box: box ?? defaultBox(prev.length),
+          replaceWith: "",
+          detected: "",
+          ocr: "idle",
+          font: { status: "idle" },
+          override: null,
+        },
       ]);
       setActiveId(id);
       scheduleOcr(id, 80);
@@ -113,6 +128,7 @@ export function Editor() {
   const removeBox = useCallback((id: string) => {
     window.clearTimeout(timers.current.get(id));
     tokens.current.delete(id);
+    fontTokens.current.delete(id);
     setHint(null);
     setSelections((prev) => prev.filter((s) => s.id !== id));
     setActiveId((cur) => (cur === id ? null : cur));
@@ -125,7 +141,32 @@ export function Editor() {
     [patch],
   );
 
+  const detectFont = useCallback(
+    async (id: string) => {
+      const img = imgRef.current;
+      const sel = selRef.current.find((s) => s.id === id);
+      if (!img || !img.naturalWidth || !sel) return;
+      const forBox = sel.box;
+      const token = (fontTokens.current.get(id) ?? 0) + 1;
+      fontTokens.current.set(id, token);
+      patch(id, { font: { status: "loading" } });
+      try {
+        const result = await requestAnalysis(img, forBox);
+        if (fontTokens.current.get(id) !== token) return;
+        patch(id, {
+          font: { status: "done", result, forBox },
+          ...(result.analysis.text ? { detected: result.analysis.text, ocr: "done" as const } : {}),
+        });
+      } catch (e) {
+        if (fontTokens.current.get(id) !== token) return;
+        patch(id, { font: { status: "error", message: e instanceof Error ? e.message : "Font detection failed." } });
+      }
+    },
+    [patch],
+  );
+
   const resetForNewImage = () => {
+    fontTokens.current.clear();
     timers.current.forEach((h) => window.clearTimeout(h));
     timers.current.clear();
     tokens.current.clear();
@@ -155,7 +196,11 @@ export function Editor() {
       mode === "boxes"
         ? {
             mode: "boxes",
-            selections: selections.map((s) => ({ box: s.box, replaceWith: s.replaceWith.trim() })),
+            selections: selections.map((s) => ({
+              box: s.box,
+              replaceWith: s.replaceWith.trim(),
+              ...(s.override ? { font: s.override } : {}),
+            })),
           }
         : { mode: "instruction", instruction: instruction.trim() };
     setStatus({ kind: "processing" });
@@ -341,6 +386,9 @@ export function Editor() {
                       scheduleOcr(s.id, 800);
                     }}
                     onRemove={() => removeBox(s.id)}
+                    canDetect={Boolean(imgRef.current)}
+                    onDetect={() => void detectFont(s.id)}
+                    onOverride={(choice: FontChoice | null) => patch(s.id, { override: choice })}
                   />
                 ))}
               </ul>

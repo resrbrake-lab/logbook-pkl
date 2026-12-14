@@ -3,17 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAutoGrow } from "@/hooks/useAutoGrow";
 import { MAX_TEXT_LEN } from "@/lib/edit-schema";
+import type { FontChoice } from "@/lib/fonts/types";
 import { round2, setBoxField, type Box, type BoxField } from "@/lib/selection";
-
-export type OcrState = "idle" | "reading" | "done" | "error";
-
-export type Selection = {
-  id: string;
-  box: Box;
-  replaceWith: string;
-  detected: string;
-  ocr: OcrState;
-};
+import { FontPanel } from "./FontPanel";
+import type { Selection } from "./types";
 
 type Props = {
   index: number;
@@ -24,6 +17,9 @@ type Props = {
   onText: (text: string) => void;
   onBox: (box: Box) => void;
   onRemove: () => void;
+  canDetect: boolean;
+  onDetect: () => void;
+  onOverride: (choice: FontChoice | null) => void;
 };
 
 const FIELDS: { field: BoxField; label: string }[] = [
@@ -83,7 +79,19 @@ function NumberField({
   );
 }
 
-export function SelectionCard({ index, selection, active, disabled, onActivate, onText, onBox, onRemove }: Props) {
+export function SelectionCard({
+  index,
+  selection,
+  active,
+  disabled,
+  onActivate,
+  onText,
+  onBox,
+  onRemove,
+  canDetect,
+  onDetect,
+  onOverride,
+}: Props) {
   const { box, replaceWith, detected, ocr } = selection;
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const areaId = useId();
@@ -153,6 +161,8 @@ export function SelectionCard({ index, selection, active, disabled, onActivate, 
           Start from original text
         </button>
       )}
+
+      <FontPanel selection={selection} disabled={disabled} canDetect={canDetect} onDetect={onDetect} onOverride={onOverride} />
 
       <details className="mt-3 group">
         <summary className="cursor-pointer list-none text-xs font-medium text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
